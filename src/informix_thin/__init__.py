@@ -1,0 +1,115 @@
+"""informix_thin: a DB-API 2.0 driver for IBM Informix over the native SQLI protocol.
+
+    import informix_thin
+
+    with informix_thin.connect("dbhost", 9088, server="ol_informix1210",
+                               user="me", password="...", database="stores") as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("select fname from customer where customer_num = ?", (101,))
+            print(cursor.fetchone())
+        conn.commit()
+
+Leaving the ``with`` block closes the connection and rolls back what was not committed.
+"""
+
+from __future__ import annotations
+
+from ._codec import implementation as __impl__  # "python" or "cython"
+from .connection import Connection, connect
+from .cursor import Column, Cursor, dict_row, namedtuple_row
+from .errors import (
+    DatabaseError,
+    DataError,
+    Error,
+    IntegrityError,
+    InterfaceError,
+    InternalError,
+    NotSupportedError,
+    OperationalError,
+    ProgrammingError,
+    ProtocolError,
+    QueryTimeoutError,
+    Warning,
+)
+from .pool import ConnectionPool, PoolTimeoutError
+from .types import (
+    BINARY,
+    DATETIME,
+    NUMBER,
+    ROWID,
+    STRING,
+    Binary,
+    Blob,
+    Bson,
+    Byte,
+    Clob,
+    Date,
+    DateFromTicks,
+    IfxDateTime,
+    IntervalYM,
+    Json,
+    LVarchar,
+    SqlType,
+    Text,
+    Time,
+    TimeFromTicks,
+    Timestamp,
+    TimestampFromTicks,
+    TimeUnit,
+)
+
+__version__ = "0.1.0.dev0"
+
+apilevel = "2.0"
+threadsafety = 1  # threads may share the module, not a connection
+paramstyle = "qmark"  # ':name' also works when the parameters are a mapping
+
+__all__ = [
+    "__impl__",
+    "connect",
+    "Connection",
+    "Cursor",
+    "Column",
+    "ConnectionPool",
+    "PoolTimeoutError",
+    "dict_row",
+    "namedtuple_row",
+    "Warning",
+    "Error",
+    "InterfaceError",
+    "DatabaseError",
+    "DataError",
+    "OperationalError",
+    "IntegrityError",
+    "InternalError",
+    "ProgrammingError",
+    "NotSupportedError",
+    "ProtocolError",
+    "QueryTimeoutError",
+    "Binary",
+    "Date",
+    "Time",
+    "Timestamp",
+    "DateFromTicks",
+    "TimeFromTicks",
+    "TimestampFromTicks",
+    "STRING",
+    "BINARY",
+    "NUMBER",
+    "DATETIME",
+    "ROWID",
+    "SqlType",
+    "TimeUnit",
+    "IntervalYM",
+    "IfxDateTime",
+    "Text",
+    "Byte",
+    "Clob",
+    "Blob",
+    "Json",
+    "Bson",
+    "LVarchar",
+    "apilevel",
+    "threadsafety",
+    "paramstyle",
+]

@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=77", "Cython>=3.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "informix-thin"
+version = "0.1.0.dev0"
+description = "Pure Python DB-API 2.0 driver for IBM Informix over the native SQLI protocol"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["informix", "database", "dbapi", "sqli"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Cython",
+    "Topic :: Database",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "cython>=3.1",
+    "setuptools>=77",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+informix_thin = ["py.typed", "_codec/*.pxd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 60
+markers = [
+    "live: needs a real Informix server (settings from the environment or .env)",
+]
+filterwarnings = ["error::ResourceWarning"]
+
+[tool.ruff]
+line-length = 110
+src = ["src", "tests"]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["SIM105", "SIM108", "SIM109", "SIM112", "RUF001", "RUF002", "RUF003", "RUF012", "RUF022", "RUF023"]
+
+[tool.mypy]
+python_version = "3.11"
+files = ["src"]
+warn_unused_ignores = false
+check_untyped_defs = true

@@ -1,0 +1,58 @@
+"""SQLI message codes (the subset the driver exchanges)."""
+
+COMMAND = 1
+PREPARE = 2
+CURNAME = 3
+ID = 4
+BIND = 5
+OPEN = 6
+EXECUTE = 7
+DESCRIBE = 8
+NFETCH = 9
+CLOSE = 10
+RELEASE = 11
+EOT = 12
+ERR = 13
+TUPLE = 14
+DONE = 15
+PUT = 17
+PUTERR = 18
+CMMTWORK = 19
+RBACKWORK = 20
+NDESCRIBE = 22
+SFETCH = 23
+SCROLL = 24
+TUPID = 25
+BEGIN = 35
+FETCHBLOB = 38
+BLOB = 39
+BBIND = 41
+HOLD = 43
+WANTDONE = 49
+VERSION = 53
+COST = 55
+EXIT = 56
+INSERTDONE = 94
+LODATA = 97
+FILE = 98
+XACTSTAT = 99
+RETTYPE = 100
+GETROUTINE = 101
+EXFPROUTINE = 102
+FPROUTINE = 103
+FPARAM = 104
+PROTOCOLS = 126
+ACCEPT = 127
+ACK = 128
+CHALLENGE = 129
+RESPONSE = 130
+
+# SQ_DESCRIBE statement types
+STMT_SELECT = 2
+STMT_INSERT = 6
+STMT_EXECPROC = 56
+#: Statements that report how many rows they changed (32 and 33 are DELETE and UPDATE
+#: without a WHERE clause).
+STMT_DML = frozenset((3, 4, 5, 6, 7, 8, 32, 33))
+#: Statements worth keeping prepared.
+STMT_CACHEABLE = frozenset((2, 4, 5, 6, 32, 33, 56))
