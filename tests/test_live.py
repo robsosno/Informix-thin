@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import gc
+import io
 import pickle
 import threading
 import time
@@ -666,3 +667,183 @@ def test_memory_does_not_grow(conn):
     after = tracemalloc.get_traced_memory()[0]
     tracemalloc.stop()
     assert after - before < 300_000
+
+
+# --------------------------------------------------------------------------- LOAD and UNLOAD
+
+UNL_COLUMNS = {
+    "c": ("char(10)", ["abc       ", "a|b\\c     ", "          "]),
+    "vc": ("varchar(50,5)", ["", "  spaced  ", "two\nlines|\\"]),
+    "nc": ("nchar(5)", ["ab   ", "x    ", "     "]),
+    "lv": ("lvarchar(3000)", ["", "y" * 3000, "cr\r\nlf"]),
+    "si": ("smallint", [32767, -32767, 0]),
+    "i": ("integer", [2147483647, -2147483647, 0]),
+    "i8": ("int8", [9223372036854775807, -9223372036854775807, 0]),
+    "bi": ("bigint", [9223372036854775807, -9223372036854775807, 0]),
+    "d": ("decimal(32,6)", [Decimal("12345678901234567890123456.123456"), Decimal("-0.000001"), Decimal(0)]),
+    "df": ("decimal(16)", [Decimal("1E+40"), Decimal("-1.5E-40"), Decimal("100")]),
+    "m": ("money(12,2)", [Decimal("9999999999.99"), Decimal("-12.30"), Decimal("0.00")]),
+    "f": ("float", [0.1, -1e300, 0.0]),
+    "sf": ("smallfloat", [0.5, -3.25, 0.10000000149011612]),
+    "b": ("boolean", [True, False, True]),
+    "da": ("date", [dt.date(2026, 12, 14), dt.date(1, 1, 1), dt.date(9999, 12, 31)]),
+    "y5": ("datetime year to fraction(5)", [dt.datetime(2026, 12, 14, 23, 59, 58, 123450)] * 3),
+    "ym": ("datetime year to month", [ifx.IfxDateTime(0, 2, year=2026, month=12)] * 3),
+    "md": ("datetime month to day", [ifx.IfxDateTime(2, 4, month=2, day=29)] * 3),
+    "hm": ("datetime hour to minute", [dt.time(7, 5), dt.time(0, 0), dt.time(23, 59)]),
+    "ms": ("datetime minute to fraction(1)", [dt.time(0, 30, 45, 500000)] * 3),
+    "ff": ("datetime fraction to fraction(3)", [ifx.IfxDateTime(12, 13, microsecond=5000)] * 3),
+    "ids": (
+        "interval day(9) to fraction(5)",
+        [
+            dt.timedelta(days=123456789, seconds=1, microseconds=10),
+            dt.timedelta(microseconds=-10),
+            dt.timedelta(),
+        ],
+    ),
+    "ihm": ("interval hour(5) to minute", [dt.timedelta(hours=99999), dt.timedelta(minutes=-1), None]),
+    "iff": ("interval fraction to fraction(5)", [dt.timedelta(microseconds=5000)] * 3),
+    "iym": ("interval year(9) to month", [ifx.IntervalYM(-14), ifx.IntervalYM.of(123456789, 6), None]),
+    "imm": ("interval month(4) to month", [ifx.IntervalYM(1234), ifx.IntervalYM(-5), None]),
+}
+
+
+def _all_types(connection, name: str) -> None:
+    columns = ", ".join(f"{column} {kind}" for column, (kind, _) in UNL_COLUMNS.items())
+    connection.cursor().execute(f"create temp table {name} (n serial, {columns}) with no log")
+
+
+def test_unload_and_load_every_type(conn, cur, tmp_path):
+    _all_types(conn, "t_from")
+    _all_types(conn, "t_to")
+    marks = ", ".join("?" * len(UNL_COLUMNS))
+    rows = [*zip(*(values for _, values in UNL_COLUMNS.values()), strict=True), (None,) * len(UNL_COLUMNS)]
+    cur.executemany(f"insert into t_from ({', '.join(UNL_COLUMNS)}) values ({marks})", rows)
+
+    first, second = tmp_path / "first.unl", tmp_path / "second.unl"
+    assert conn.unload("select * from t_from order by n", first) == 4
+    assert conn.load("t_to", first) == 4
+    cur.execute("select * from t_to order by n")
+    assert [row[1:] for row in cur] == rows
+    assert conn.unload("select * from t_to order by n", str(second)) == 4
+    assert first.read_bytes() == second.read_bytes()
+
+
+def test_unloaded_text_is_what_the_server_writes(conn, cur):
+    """The server's own conversion to text, without the padding of its intervals."""
+    _all_types(conn, "t_text")
+    names = [name for name, (kind, _) in UNL_COLUMNS.items() if kind.startswith(("datetime", "interval"))]
+    marks = ", ".join("?" * len(names))
+    for values in zip(*(UNL_COLUMNS[name][1] for name in names), strict=True):
+        cur.execute(f"insert into t_text ({', '.join(names)}) values ({marks})", values)
+    output = io.StringIO()
+    conn.unload(f"select {', '.join(names)} from t_text order by n", output)
+    cur.execute(f"select {', '.join(f'{name}::lvarchar' for name in names)} from t_text order by n")
+    expected = ["".join(f"{(value or '').strip()}|" for value in row) for row in cur]
+    assert output.getvalue().splitlines() == expected
+
+
+def test_load_in_portions(server, table, tmp_path):
+    path = tmp_path / "rows.unl"
+    path.write_text("".join(f"{i}|\n" for i in range(2500)), encoding="utf-8")
+    seen = []
+    with ifx.connect(**server, database="ifxthin_log") as connection:
+
+        def commit(rows):
+            connection.commit()
+            seen.append((rows, _count(server)))
+
+        assert connection.load(table, path, batch_size=1200, on_batch=commit) == 2500
+        assert seen == [(1200, 1200), (2400, 2400)]
+        assert connection.in_transaction
+        connection.rollback()  # the incomplete last batch was not committed
+        assert _count(server) == 2400
+
+        copied = []
+        output = io.StringIO()
+
+        def progress(rows):
+            connection.commit()
+            copied.append(rows)
+
+        connection.fetch_buffer_size = 4096
+        query = "select a from t_tx order by a"
+        assert connection.unload(query, output, hold=True, batch_size=1000, on_batch=progress) == 2400
+        assert copied == [1000, 2000]
+        assert output.getvalue() == "".join(f"{i}|\n" for i in range(2400))
+
+
+def test_load_without_transactions(server, databases, table):
+    with ifx.connect(**server, database="ifxthin_log", autocommit=True) as connection:
+        with pytest.raises(ifx.LoadError) as info:
+            connection.load(table, io.StringIO("1|\n2|\nx|\n4|\n"))
+        assert (info.value.row, info.value.column, info.value.text) == (3, "a", "x")
+        assert _count(server) == 2
+    with ifx.connect(**server, database="ifxthin_nolog") as connection:
+        connection.cursor().execute("create temp table t_n (a int)")
+        assert connection.load("t_n", io.StringIO("1|\n2|\n")) == 2
+
+
+def test_load_errors_name_the_record(conn, cur):
+    cur.execute("create temp table t_le (a int, v lvarchar(5), d decimal(4,2)) with no log")
+    cur.execute("create unique index i_le on t_le (a)")
+
+    def fails(text, **options):
+        with pytest.raises(ifx.LoadError) as info:
+            conn.load("t_le", io.StringIO(text), **options)
+        assert not info.value.connection_unusable
+        return info.value
+
+    error = fails("".join(f"{i}||\n" for i in range(1500)).replace("1400|", "3|"), columns=["a", "v"])
+    assert (error.row, error.sqlcode, error.isamcode, error.column) == (1401, -239, -100, None)
+    assert isinstance(error.__cause__, ifx.IntegrityError)
+    cur.execute("select count(*) from t_le")
+    assert cur.fetchone()[0] == 1400
+
+    error = fails("2001|toolong||\n")  # the server would cut it silently
+    assert (error.row, error.column, error.text, error.sqlcode) == (1, "v", "toolong", -1279)
+    assert "toolong" not in str(error)
+    assert fails("2001|||\n2002||123.45|\n").row == 2
+    assert fails("2003|||\n2004||\n").row == 2  # a field is missing
+    error = fails("1|\n", columns=["nothing"])
+    assert (error.row, error.sqlcode) == (0, -217)
+    with pytest.raises(ifx.LoadError) as info:
+        conn.load("missing_table", io.StringIO("1|\n"))
+    assert (info.value.row, info.value.sqlcode) == (0, -206)
+    with pytest.raises(ifx.ProgrammingError):
+        conn.load("t_le", io.StringIO("1|\n"), columns="a")
+
+
+def test_unload_refuses_before_it_touches_the_file(conn, cur, tmp_path):
+    cur.execute("create temp table t_ur (a int, t text) with no log")
+    path = tmp_path / "keep.unl"
+    path.write_text("precious", encoding="utf-8")
+    with pytest.raises(ifx.NotSupportedError, match=r"'t' \(text\)"):
+        conn.unload("select * from t_ur", path)
+    with pytest.raises(ifx.NotSupportedError):
+        conn.load("t_ur", path)
+    with pytest.raises(ifx.ProgrammingError):
+        conn.unload("select * from missing_table", path)
+    with pytest.raises(ifx.ProgrammingError, match="no result set"):
+        conn.unload("delete from t_ur", path)
+    assert path.read_text(encoding="utf-8") == "precious"
+
+
+def test_unload_and_load_options(server, databases, tmp_path):
+    path = tmp_path / "polish.unl"
+    env = {"DBDATE": "DMY4."}
+    with ifx.connect(**server, database="ifxthin_utf8", env=env, row_factory=ifx.dict_row) as connection:
+        cursor = connection.cursor()
+        cursor.execute("create temp table t_o (v varchar(40), d date, n decimal(8,2)) with no log")
+        path.write_bytes("﻿Żółć;31.12.2008;1,50;\n".encode())  # with a byte order mark
+        numbers = ifx.TextFormat(dbdate="DMY4.", decimal_separator=",")
+        assert connection.load("t_o", path, delimiter=";", text_format=numbers) == 1
+        sql = "select v, d, n from t_o where v = :v"
+        assert connection.unload(sql, path, {"v": "Żółć"}, encoding="cp1250") == 1
+        assert path.read_bytes() == "Żółć|31.12.2008|1.50|\n".encode("cp1250")
+        with pytest.raises(ifx.LoadError, match="encoding") as info:
+            connection.load("t_o", path)
+        assert info.value.row == 0
+        assert connection.load("t_o", path, ["v", "d", "n"], encoding="cp1250") == 1
+        with pytest.raises(ifx.DataError, match="row 1"):
+            connection.unload(sql, path, {"v": "Żółć"}, encoding="ascii")

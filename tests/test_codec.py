@@ -1,6 +1,6 @@
 """The codec against byte images produced by Informix.Data (tests/fixtures/values.json).
 
-Regenerating them needs the .NET sources: see docs/PLAN.md, stage 2.
+Regenerating them needs the .NET sources: see the header of tools/fixtures/Program.cs.
 """
 
 from __future__ import annotations

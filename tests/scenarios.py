@@ -3,6 +3,7 @@ replayed without one (tests/test_replay.py). Each returns plain values to compar
 
 from __future__ import annotations
 
+import io
 from decimal import Decimal
 
 import informix_thin as ifx
@@ -54,4 +55,25 @@ def large_object(conn: ifx.Connection) -> list:
     return cur.fetchall()
 
 
-SCENARIOS = {f.__name__: f for f in (select, several_fetches, write, errors, large_object)}
+def load_and_unload(conn: ifx.Connection) -> list:
+    cur = conn.cursor()
+    cur.execute("create temp table t_u (a int, b varchar(20), c date) with no log")
+    cur.execute("create unique index i_u on t_u (a)")
+    batches: list = []
+    text = "1|one|12/31/2008|\n2|\\ ||\n3||01/02/2009|\n"
+    found: list = [conn.load("t_u", io.StringIO(text), batch_size=2, on_batch=batches.append), batches]
+    for bad in ("4|x||\n3|y||\n5|z||\n", "6|x||\nseven|y||\n"):
+        try:
+            conn.load("t_u", io.StringIO(bad), ["a", "b", "c"])
+        except ifx.LoadError as exc:
+            if exc.connection_unusable:
+                raise
+            found.append([exc.row, exc.column, exc.text, exc.sqlcode, exc.isamcode, str(exc)])
+    output = io.StringIO()
+    found.append(conn.unload("select * from t_u where a > ? order by a", output, (0,)))
+    found.append(output.getvalue())
+    conn.commit()
+    return found
+
+
+SCENARIOS = {f.__name__: f for f in (select, several_fetches, write, errors, large_object, load_and_unload)}

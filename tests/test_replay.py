@@ -53,8 +53,10 @@ def test_replay_cut_off_anywhere(name):
     """A server that stops in the middle: a clear error, a closed connection, no hang."""
     for cut in _cut_points(name):
         conn, _ = replay_connection(name, cut=cut)
-        with pytest.raises(ifx.OperationalError):
+        with pytest.raises((ifx.OperationalError, ifx.LoadError)) as info:
             SCENARIOS[name](conn)
+        assert info.value.sqlcode == -908 and info.value.connection_unusable, cut
+        assert getattr(info.value, "row", 0) == 0, cut  # a lost connection is not about a record
         assert conn.closed, cut
 
 

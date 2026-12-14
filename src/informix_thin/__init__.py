@@ -15,6 +15,7 @@ Leaving the ``with`` block closes the connection and rolls back what was not com
 from __future__ import annotations
 
 from ._codec import implementation as __impl__  # "python" or "cython"
+from ._text import TextFormat
 from .connection import Connection, connect
 from .cursor import Column, Cursor, dict_row, namedtuple_row
 from .errors import (
@@ -24,6 +25,7 @@ from .errors import (
     IntegrityError,
     InterfaceError,
     InternalError,
+    LoadError,
     NotSupportedError,
     OperationalError,
     ProgrammingError,
@@ -86,6 +88,7 @@ __all__ = [
     "NotSupportedError",
     "ProtocolError",
     "QueryTimeoutError",
+    "LoadError",
     "Binary",
     "Date",
     "Time",
@@ -109,6 +112,7 @@ __all__ = [
     "Json",
     "Bson",
     "LVarchar",
+    "TextFormat",
     "apilevel",
     "threadsafety",
     "paramstyle",

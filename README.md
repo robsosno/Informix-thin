@@ -137,6 +137,60 @@ function to undo them, or a `configure` function to set them on every new connec
 
 A connection may be shared by threads; they take turns (`threadsafety = 1`).
 
+### Text files: `unload` and `load`
+
+`unload` writes the result of any query to a delimited text file and `load` inserts such a file
+into a table. The files are those of `UNLOAD` and `LOAD` in `dbaccess`; the types of the columns
+decide how each field is converted.
+
+```python
+conn.unload("select * from orders where order_date > ?", "orders.unl", (date(2026, 1, 1),))
+conn.load("orders_copy", "orders.unl")
+conn.commit()
+```
+
+Both return the number of rows. `load` takes a list of columns when the file does not hold all of
+them: `conn.load("orders_copy", "orders.unl", ["order_num", "order_date"])`. The table and the
+column names become part of the SQL text: never take them from untrusted input.
+
+| In the file | Meaning |
+|---|---|
+| `\|\|` | NULL |
+| `\|\ \|` (backslash, blank) | an empty string |
+| `\` before the delimiter, a backslash or a newline | that character, as data |
+
+Character, numeric, `DATE`, `DATETIME`, `INTERVAL` and `BOOLEAN` columns are supported. Any other
+type (`TEXT`, `BYTE`, `CLOB`, `BLOB`, `JSON`, `BSON`, `ROW`, collections) raises
+`NotSupportedError` before the first row. `CHAR` values lose their padding. A text that is too
+long for its column is an error; it is not cut.
+
+| Argument | Meaning |
+|---|---|
+| `delimiter` | `"\|"` by default |
+| `encoding` | of the file, UTF-8 by default (for example `"cp1250"`) |
+| `text_format` | a `TextFormat`; by default dates follow the `DBDATE` given in `connect(env=...)`, else `12/31/2026` |
+| `batch_size`, `on_batch` | call a function after every so many rows |
+
+```python
+polish = informix_thin.TextFormat(dbdate="DMY4.", decimal_separator=",")
+conn.unload("select * from orders", "orders.unl", text_format=polish)  # 31.12.2026|1,50|
+```
+
+`load` never commits. One long transaction can fill the logical logs, so load a large file in
+portions:
+
+```python
+conn.load("sales", "sales.unl", batch_size=50_000, on_batch=lambda rows: conn.commit())
+conn.commit()  # the incomplete last batch
+```
+
+To commit during an `unload`, pass `hold=True`, or the commit closes the query being read.
+
+A failed load raises `LoadError`. Its `row` is the number of the record that failed, counted from
+1; the server accepted every record before it. It is 0 when the error is not about one record, for
+example when the table is missing. `column` and `text` name the field that could not be converted.
+`sqlcode` and `isamcode` are those of the original error, which is the `__cause__`.
+
 ### Wire trace
 
 `connect(trace="wire.trace")` or the environment variable `INFORMIX_THIN_TRACE` writes a hex
@@ -148,7 +202,8 @@ dump of the traffic. The password is masked, but the dump holds your data.
 - ROW and collection values (select them as `column::lvarchar`)
 - procedures with `OUT`/`INOUT` parameters
 - scroll cursors and insert cursors
-- statements that read or write files on the client (`LOAD`, `LOTOFILE`, `FILETOBLOB`)
+- SQL that reads or writes files on the client: `LOTOFILE`, `FILETOBLOB`, and `LOAD FROM` and
+  `UNLOAD TO` as statements (use `conn.load` and `conn.unload`)
 
 ## Development
 

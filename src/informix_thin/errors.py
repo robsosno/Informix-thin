@@ -15,6 +15,7 @@ __all__ = [
     "NotSupportedError",
     "ProtocolError",
     "QueryTimeoutError",
+    "LoadError",
 ]
 
 
@@ -104,6 +105,20 @@ class ProtocolError(InternalError):
 
 class QueryTimeoutError(OperationalError):
     """The statement did not finish within the time limit."""
+
+
+class LoadError(DatabaseError):
+    """:meth:`Connection.load` failed. The original error is the ``__cause__``; its
+    ``sqlcode`` and ``isamcode`` are repeated here."""
+
+    #: The 1-based number of the record that failed; the server accepted every record before
+    #: it. 0 when the error is not about one record: a missing or locked table, a lost
+    #: connection. Records are counted, not lines, and empty lines are skipped.
+    row: int = 0
+    #: The column whose field could not be converted; ``None`` for an error of the server.
+    column: str | None = None
+    #: The text of that field. It is data, so it is not part of the message.
+    text: str | None = None
 
 
 _CLASSES: dict[type[Error], tuple[int, ...]] = {

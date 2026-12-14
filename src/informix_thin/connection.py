@@ -11,10 +11,11 @@ import time
 import warnings
 import weakref
 from collections import OrderedDict
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from os import PathLike
+from typing import Any, TextIO
 
-from . import errors, sqlhosts
+from . import _unl, errors, sqlhosts
 from ._codec import codeset
 from ._protocol import messages as m
 from ._protocol import statement as ops
@@ -23,6 +24,7 @@ from ._protocol.describe import Statement
 from ._protocol.lob import Routines
 from ._protocol.session import PAM_PROMPT_ECHO_ON, PamHandler, Session
 from ._sql import leading_words
+from ._text import TextFormat
 from ._transport.sync import SocketTransport
 from ._transport.trace import Trace
 from .cursor import Cursor
@@ -71,6 +73,7 @@ class Connection:
         optofc: bool = True,
         row_factory: Callable | None = None,
         database: str | None = None,
+        text_format: TextFormat | None = None,
     ) -> None:
         self._transport = transport
         self._session = session
@@ -82,6 +85,7 @@ class Connection:
         self._optofc = optofc
         self.row_factory = row_factory
         self.database = database
+        self.text_format = text_format or TextFormat()  #: for unload() and load()
         self._cache: OrderedDict[str, Statement] = OrderedDict()
         self._release_queue: list[int] = []
         self._cursors: weakref.WeakSet[Cursor] = weakref.WeakSet()
@@ -266,6 +270,92 @@ class Connection:
             if self._session.in_transaction:
                 self._run(ops.rollback(self._session), "rollback")
                 self._transaction_ended()
+
+    # ------------------------------------------------------------------ text files
+
+    def unload(
+        self,
+        operation: str,
+        file: str | PathLike | TextIO,
+        parameters: Sequence | Mapping | None = None,
+        *,
+        delimiter: str = "|",
+        text_format: TextFormat | None = None,
+        encoding: str = "utf-8",
+        hold: bool = False,
+        batch_size: int = 10_000,
+        on_batch: Callable[[int], object] | None = None,
+    ) -> int:
+        """Write the result of a query to a text file, as UNLOAD does, and return the number
+        of rows.
+
+        Character, numeric, DATE, DATETIME, INTERVAL and BOOLEAN columns are supported; any
+        other type raises ``NotSupportedError``. An existing file is replaced, but not when
+        the statement itself fails.
+
+        :param operation: a SELECT, or a routine that returns rows.
+        :param file: a path, or an object open for writing text; open that with
+            ``newline="\\n"``. It is not closed.
+        :param text_format: the date and number formats; by default those of the connection.
+        :param encoding: the encoding of the file when ``file`` is a path.
+        :param hold: keep reading when ``on_batch`` commits.
+        :param on_batch: called with the number of rows so far after every ``batch_size``
+            rows, not after an incomplete last batch. What it raises stops the unload.
+        """
+        return _unl.unload(
+            self,
+            operation,
+            file,
+            parameters,
+            delimiter=delimiter,
+            text_format=text_format or self.text_format,
+            encoding=encoding,
+            hold=hold,
+            batch_size=batch_size,
+            on_batch=on_batch,
+        )
+
+    def load(
+        self,
+        table: str,
+        file: str | PathLike | TextIO,
+        columns: Sequence[str] | None = None,
+        *,
+        delimiter: str = "|",
+        text_format: TextFormat | None = None,
+        encoding: str = "utf-8",
+        batch_size: int = 10_000,
+        on_batch: Callable[[int], object] | None = None,
+    ) -> int:
+        """Insert every record of a text file into a table, as LOAD does, and return their
+        number. A failure raises :class:`LoadError`, which names the record.
+
+        Nothing is committed here. Call :meth:`commit` afterwards or, to load a large file in
+        portions, also from ``on_batch``.
+
+        :param table: the table as written in SQL. It becomes part of the statement, like
+            ``columns``: never take them from untrusted input.
+        :param file: a path, or an object open for reading text; open that with
+            ``newline="\\n"``. It is not closed.
+        :param columns: the columns the fields belong to, in the order of the file; by
+            default all columns of the table.
+        :param text_format: the date and number formats; by default those of the connection.
+        :param encoding: the encoding of the file when ``file`` is a path.
+        :param on_batch: called with the number of rows so far after every ``batch_size``
+            rows, once the server has accepted them; not after an incomplete last batch.
+            What it raises stops the load.
+        """
+        return _unl.load(
+            self,
+            table,
+            file,
+            columns,
+            delimiter=delimiter,
+            text_format=text_format or self.text_format,
+            encoding=encoding,
+            batch_size=batch_size,
+            on_batch=on_batch,
+        )
 
     def cancel(self) -> None:
         """Interrupt the statement that is running in another thread. It fails with
@@ -496,6 +586,7 @@ def connect(
         optofc=optofc,
         row_factory=row_factory,
         database=database,
+        text_format=TextFormat.from_env(env or {}),
     )
 
 

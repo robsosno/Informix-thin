@@ -3,7 +3,8 @@
 Needs a test server (see tests/livesettings.py). The login, which holds the password, is
 not recorded.
 
-    uv run python tools/record_exchanges.py
+    uv run python tools/record_exchanges.py            # all scenarios
+    uv run python tools/record_exchanges.py select     # only these; the others are kept
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ class Recorder:
 
 
 def main() -> None:
+    target = ROOT / "tests" / "fixtures" / "exchanges.json"
+    wanted = sys.argv[1:] or list(SCENARIOS)
     arguments = connect_arguments()
     if arguments is None:
         sys.exit("no test server configured")
@@ -52,8 +55,9 @@ def main() -> None:
             pass
         cursor.execute("create database ifxthin_rec with log")
     try:
-        recorded = {}
-        for name, scenario in SCENARIOS.items():
+        recorded = json.loads(target.read_text(encoding="utf-8")) if sys.argv[1:] else {}
+        for name in wanted:
+            scenario = SCENARIOS[name]
             conn = informix_thin.connect(**arguments, database="ifxthin_rec", discover_locale=False)
             recorder = Recorder(conn._transport.sock)
             conn._transport.sock = recorder
@@ -70,7 +74,6 @@ def main() -> None:
     finally:
         with informix_thin.connect(**arguments, autocommit=True) as admin:
             admin.cursor().execute("drop database ifxthin_rec")
-    target = ROOT / "tests" / "fixtures" / "exchanges.json"
     target.write_text(json.dumps(recorded, indent=1), encoding="utf-8")
     for name, entry in recorded.items():
         print(name, len(entry["exchanges"]), "exchanges")

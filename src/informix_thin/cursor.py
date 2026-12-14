@@ -94,6 +94,7 @@ class Cursor:
         self.lastrowid: int | None = None
         self._closed = False
         self._statement: Statement | None = None
+        self._columns: list[ColumnInfo] = []  # what the server said about the result's columns
         self._open = False  # a server cursor is open
         self._hold = False
         self._rows: list = []
@@ -138,6 +139,7 @@ class Cursor:
         self._open = False
         self._give_back()
         self.description = None
+        self._columns = []
         self.rowcount = -1
         self.rownumber = None
         self._rows = []
@@ -267,6 +269,7 @@ class Cursor:
         self._statement = statement
         self._hold = hold and statement.type == 2
         if statement.returns_rows:
+            self._columns = statement.columns
             self.description = [_describe_column(c) for c in statement.columns]
             self._has_result = True
             factory = self.row_factory
@@ -318,6 +321,14 @@ class Cursor:
             if not rows:
                 self.rowcount = 0
                 return self
+            self._run_rows(sql, rows)
+        return self
+
+    def _run_rows(self, sql: str, rows: list[list]) -> None:
+        """Run a statement once for every row of encoded parameters."""
+        connection = self.connection
+        with connection._lock:
+            self._reset()
             session = connection._session
             holder: list = []
 
@@ -344,7 +355,6 @@ class Cursor:
                 self.lastrowid = reply.bigserial or reply.serial8 or reply.serial or None
             connection._checkin(statement)
             connection._autocommit_ansi()
-        return self
 
     def callproc(self, procname: str, parameters: Sequence = ()) -> Sequence:
         """Run a stored procedure; its results are read with ``fetch*``."""
