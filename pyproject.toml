@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "informix-thin"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Pure Python DB-API 2.0 driver for IBM Informix over the native SQLI protocol"
-readme = "README.md"
+readme = "README-PYPI.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
