@@ -22,14 +22,19 @@ driver.
 
 ## Install
 
-From a clone of this repository:
+```
+pip install informix-thin
+```
+
+This installs the plain Python version. To get the faster, compiled one, install from a clone of
+this repository on a computer with a C compiler:
 
 ```
 pip install .
 ```
 
-If a C compiler and Cython are available the hot path is compiled from the same `.py` files;
-otherwise the package is installed as plain Python and behaves the same, only slower.
+The hot path is then compiled from the same `.py` files. Without a compiler the package is
+installed as plain Python and behaves the same, only slower.
 `informix_thin.__impl__` says which one is running.
 
 ## Use

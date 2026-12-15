@@ -21,6 +21,10 @@ classifiers = [
 ]
 dependencies = []
 
+[project.urls]
+Repository = "https://github.com/robsosno/Informix-thin"
+Issues = "https://github.com/robsosno/Informix-thin/issues"
+
 [dependency-groups]
 dev = [
     "pytest>=8",

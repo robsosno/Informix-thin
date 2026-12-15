@@ -67,6 +67,9 @@ conn.commit()
 
 ## See also
 
+The [full documentation](https://github.com/robsosno/Informix-thin#readme) covers connection
+arguments, type mapping, errors, the pool, and `load` and `unload` in detail.
+
 [Informix.Data](https://github.com/robsosno/Informix.Data) is the managed .NET driver that this
 package was ported from.
 
