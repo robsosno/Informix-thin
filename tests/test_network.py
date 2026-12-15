@@ -246,7 +246,9 @@ def test_pool_replaces_a_connection_the_server_dropped():
     ):
         with pool.connection() as first:
             pass
-        server.clients[-1].close()
+        # close() alone would not do: on Linux the connection stays open for as long as the
+        # server's thread waits in recv().
+        server.clients[-1].shutdown(socket.SHUT_RDWR)
         time.sleep(0.2)
         with pool.connection() as second:
             assert second is not first
