@@ -1,0 +1,5 @@
+# setuptools-scm would put every file tracked by git into the source archive.
+# Allow only what is needed to build the package.
+global-exclude *
+include LICENSE README.md README-PYPI.md pyproject.toml setup.py
+recursive-include src *.py *.pxd py.typed

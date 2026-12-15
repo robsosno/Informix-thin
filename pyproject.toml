@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=77", "Cython>=3.1"]
+requires = ["setuptools>=77", "setuptools-scm>=8", "Cython>=3.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "informix-thin"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Pure Python DB-API 2.0 driver for IBM Informix over the native SQLI protocol"
 readme = "README-PYPI.md"
 requires-python = ">=3.11"
@@ -30,6 +30,9 @@ dev = [
     "cython>=3.1",
     "setuptools>=77",
 ]
+
+# The version comes from the latest git tag (vMAJOR.MINOR.PATCH); see .github/workflows/release.yml.
+[tool.setuptools_scm]
 
 [tool.setuptools.packages.find]
 where = ["src"]

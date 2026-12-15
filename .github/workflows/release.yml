@@ -1,0 +1,86 @@
+# Publishes informix-thin to PyPI when a version tag (vMAJOR.MINOR.PATCH) is pushed.
+# The package version comes from the tag via setuptools-scm (see pyproject.toml).
+#
+#   git tag v1.0.0
+#   git push origin v1.0.0
+#
+# A tag such as v1.1.0rc1 publishes a pre-release, which pip installs only on request.
+#
+# PyPI uses Trusted Publishing (GitHub OIDC, no stored token). One-time setup:
+#   - https://pypi.org/manage/account/publishing/ > add a pending publisher:
+#     PyPI Project Name = informix-thin, Owner = robsosno, Repository name = Informix-thin,
+#     Workflow name = release.yml (file name only), Environment name = empty.
+# A pending publisher does not reserve the name; the first successful publish does.
+#
+# A version that was published can never be uploaded again: fix mistakes with a new tag.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+[a-z]*'
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # setuptools-scm needs the history and the tags
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the source archive and the plain Python wheel
+        run: uv build
+        env:
+          INFORMIX_THIN_PURE: "1"
+      - name: Check that the package version matches the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          ls dist
+          test -f "dist/informix_thin-$version-py3-none-any.whl"
+          test -f "dist/informix_thin-$version.tar.gz"
+      - name: Check the PyPI page
+        run: uvx twine check --strict dist/*.whl dist/*.tar.gz
+      - name: Check that the wheel installs and imports
+        run: |
+          cd "$RUNNER_TEMP"
+          uv run --no-project --with "$GITHUB_WORKSPACE"/dist/*.whl python -c \
+            "import informix_thin as i; assert i.__version__ == '${GITHUB_REF_NAME#v}', i.__version__"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # create the GitHub Release
+      id-token: write  # OIDC token for PyPI Trusted Publishing
+    steps:
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Publish to PyPI
+        run: uv publish --trusted-publishing always dist/*.whl dist/*.tar.gz
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *[a-z]*[a-z]*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.whl dist/*.tar.gz \
+            --title "$GITHUB_REF_NAME" --generate-notes $prerelease
